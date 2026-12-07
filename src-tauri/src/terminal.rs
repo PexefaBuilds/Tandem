@@ -29,12 +29,17 @@ fn hidden(c: &mut Command) -> &mut Command {
     c
 }
 
-/// Version and location of the CLI on PATH, cached for a minute (`npm` shims need `cmd`, so this is slow).
+/// Version and location of the CLI on PATH. Probing starts `cmd`/`where` (or a login shell on macOS), so a found tool
+/// is kept for 30 min while its file still exists, and a missing one is looked for again every 5 min.
 pub fn detect(app: &App) -> Option<Tool> {
     static CACHE: Mutex<Vec<(&'static str, Instant, Option<(String, String)>)>> = Mutex::new(Vec::new());
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((_, at, v)) = cache.iter().find(|(k, _, _)| *k == app.key) {
-        if at.elapsed().as_secs() < 60 {
+        let fresh = match v {
+            Some((_, path)) => at.elapsed().as_secs() < 1800 && (path.is_empty() || Path::new(path).is_file()),
+            None => at.elapsed().as_secs() < 300,
+        };
+        if fresh {
             return v.clone().map(|(version, path)| Tool { version, path });
         }
     }

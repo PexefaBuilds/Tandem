@@ -23,6 +23,13 @@ button,input,select{font-family:inherit;color:inherit}
 .btn.quiet:hover{background:var(--active)}
 .icon-btn{width:32px;height:32px;border-radius:8px;border:0;background:transparent;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);cursor:pointer}
 .icon-btn:hover{background:var(--active);color:var(--text)}
+/* Window caption buttons (Windows): neutral hover, red Close as the OS draws it. */
+.cap-btn{width:46px;height:48px;display:inline-flex;align-items:center;justify-content:center;border:0;background:transparent;color:inherit;cursor:default;transition:background-color 100ms}
+.cap-btn:hover{background:var(--active);color:var(--text)}
+.cap-btn:active{background:var(--control)}
+.cap-btn.cap-close:hover{background:#c42b1c;color:#ffffff}
+.cap-btn.cap-close:active{background:#b22a1b;color:#ffffff}
+.cap-btn:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
 .tab{height:40px;padding:0;border:0;background:transparent;font-size:14px;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;display:inline-flex;gap:6px;align-items:center}
 .tab.on{color:var(--text);font-weight:600;border-bottom-color:var(--text)}
 .row{display:grid;grid-template-columns:28px minmax(0,1fr) 64px 92px 164px 164px 104px 32px;column-gap:12px;align-items:center;height:60px;padding:0 8px;margin:0 -8px;border-radius:8px;position:relative}

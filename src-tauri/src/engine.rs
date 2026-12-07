@@ -173,43 +173,43 @@ pub fn parse_processes(out: &str) -> Vec<Proc> {
 }
 
 pub fn processes(app: &App) -> Vec<Proc> {
-    #[cfg(target_os = "macos")]
-    return crate::platform::macos::processes(app.mac_bundle);
-    #[cfg(windows)]
-    return snapshot::named(app.exe_name);
-    #[cfg(not(windows))]
-    vec![]
+    snapshot::of(app.key)
 }
 
 /// The next `processes` call re-reads the process table (after a launch or kill changed it).
 fn invalidate() {
-    #[cfg(windows)]
     snapshot::invalidate();
 }
 
 /// One in-process view of the process table, shared by every caller, so detecting running apps starts no child
 /// process. The mutex serialises callers, so checks never overlap; a result under 2 s old is reused.
-#[cfg(windows)]
 mod snapshot {
-    use super::Proc;
+    use super::{App, Proc, CLAUDE, CODEX};
     use std::sync::{LazyLock, Mutex, MutexGuard};
     use std::time::{Duration, Instant};
     use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
     const MAX_AGE: Duration = Duration::from_secs(2);
-    /// Only these are kept with their command line; the rest of the table is used just for parent links.
-    const APP_EXES: [&str; 2] = [super::CLAUDE.exe_name, super::CODEX.exe_name];
+    /// Only these apps' processes are kept with their command line; the rest of the table is used just for parent links.
+    const APPS: [App; 2] = [CLAUDE, CODEX];
 
-    struct Snap {
-        sys: System,
+    /// Windows matches the exe name; macOS matches the bundle in the path, so helper processes count too.
+    fn app_of(name: &str, exe: &str) -> Option<&'static str> {
+        APPS.iter()
+            .find(|a| if cfg!(target_os = "macos") { exe.contains(&format!("/{}.app/", a.mac_bundle)) } else { a.exe_name.eq_ignore_ascii_case(name) })
+            .map(|a| a.key)
+    }
+
+    pub struct Snap {
+        pub sys: System,
         at: Option<Instant>,
-        /// (lower-case exe name, process)
-        procs: Vec<(String, Proc)>,
+        /// (app key, process)
+        procs: Vec<(&'static str, Proc)>,
     }
 
     static SNAP: LazyLock<Mutex<Snap>> = LazyLock::new(|| Mutex::new(Snap { sys: System::new(), at: None, procs: vec![] }));
 
-    /// Quote an argument that holds spaces the way a Windows command line shows it (`--flag="a b"`).
+    /// Quote an argument that holds spaces (`--flag="a b"`), so `user_data_dir` reads paths with spaces on every OS.
     fn quoted(a: &str) -> String {
         match a.split_once('=') {
             Some((flag, v)) if a.contains(' ') && flag.starts_with("--") => format!("{flag}=\"{v}\""),
@@ -230,15 +230,10 @@ mod snapshot {
             .processes()
             .iter()
             .filter_map(|(pid, p)| {
-                let name = p.name().to_string_lossy().to_lowercase();
-                APP_EXES.iter().any(|n| n.eq_ignore_ascii_case(&name)).then(|| {
-                    let proc = Proc {
-                        pid: pid.as_u32(),
-                        exe: p.exe().map(|e| e.display().to_string()).unwrap_or_default(),
-                        cmd: p.cmd().iter().map(|a| quoted(&a.to_string_lossy())).collect::<Vec<_>>().join(" "),
-                    };
-                    (name, proc)
-                })
+                let exe = p.exe().map(|e| e.display().to_string()).or_else(|| p.cmd().first().map(|a| a.to_string_lossy().into_owned())).unwrap_or_default();
+                let key = app_of(&p.name().to_string_lossy(), &exe)?;
+                let cmd = p.cmd().iter().map(|a| quoted(&a.to_string_lossy())).collect::<Vec<_>>().join(" ");
+                Some((key, Proc { pid: pid.as_u32(), exe, cmd }))
             })
             .collect();
         s.procs = procs;
@@ -246,9 +241,15 @@ mod snapshot {
         s
     }
 
-    pub fn named(exe_name: &str) -> Vec<Proc> {
+    pub fn of(app_key: &str) -> Vec<Proc> {
         let s = fresh();
-        s.procs.iter().filter(|(n, _)| n.eq_ignore_ascii_case(exe_name)).map(|(_, p)| p.clone()).collect()
+        s.procs.iter().filter(|(k, _)| *k == app_key).map(|(_, p)| p.clone()).collect()
+    }
+
+    #[cfg(test)]
+    pub fn fresh_for_test() -> MutexGuard<'static, Snap> {
+        invalidate();
+        fresh()
     }
 
     pub fn invalidate() {
@@ -256,6 +257,7 @@ mod snapshot {
     }
 
     /// This process's parents, nearest first.
+    #[cfg(not(target_os = "macos"))]
     pub fn ancestors() -> Vec<u32> {
         let s = fresh();
         let mut out = vec![];
@@ -407,33 +409,31 @@ fn detach(c: &mut Command) {
 }
 
 /// Tandem's own parent chain. If Tandem was started from a Claude process, killing that tree would kill Tandem too.
+#[cfg(not(target_os = "macos"))]
 fn my_ancestors() -> Vec<u32> {
-    #[cfg(target_os = "macos")]
-    return crate::platform::macos::ancestors();
-    #[cfg(windows)]
-    return snapshot::ancestors();
-    #[cfg(not(windows))]
-    vec![]
+    snapshot::ancestors()
 }
 
 /// Force kill with the process tree; there is no graceful close. Tandem's own ancestors are killed without /T.
 pub fn kill_pids(pids: &[u32]) -> usize {
-    let mine = my_ancestors();
     #[cfg(target_os = "macos")]
-    return pids.iter().filter(|pid| Command::new("kill").args(["-9", &pid.to_string()]).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())).count();
-    let killed = pids
-        .iter()
-        .filter(|pid| {
-            let mut c = Command::new("taskkill");
-            c.args(["/PID", &pid.to_string()]);
-            if !mine.contains(pid) {
-                c.arg("/T");
-            }
-            c.arg("/F").stdout(Stdio::null()).stderr(Stdio::null());
-            hide(&mut c);
-            c.status().map(|s| s.success()).unwrap_or(false)
-        })
-        .count();
+    let killed = pids.iter().filter(|pid| Command::new("kill").args(["-9", &pid.to_string()]).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())).count();
+    #[cfg(not(target_os = "macos"))]
+    let killed = {
+        let mine = my_ancestors();
+        pids.iter()
+            .filter(|pid| {
+                let mut c = Command::new("taskkill");
+                c.args(["/PID", &pid.to_string()]);
+                if !mine.contains(pid) {
+                    c.arg("/T");
+                }
+                c.arg("/F").stdout(Stdio::null()).stderr(Stdio::null());
+                hide(&mut c);
+                c.status().map(|s| s.success()).unwrap_or(false)
+            })
+            .count()
+    };
     invalidate();
     killed
 }
@@ -497,6 +497,15 @@ mod tests {
         }
         assert!(!ours.is_empty() || wmi.is_empty());
         assert!(!my_ancestors().is_empty());
+    }
+
+    /// The shared snapshot must read exe paths and arguments on this OS (checked on our own test process).
+    #[test]
+    fn snapshot_reads_exe_and_args() {
+        let s = snapshot::fresh_for_test();
+        let me = s.sys.process(sysinfo::Pid::from_u32(std::process::id())).expect("own process listed");
+        assert!(me.exe().is_some_and(|e| e.is_file()));
+        assert!(!me.cmd().is_empty());
     }
 
     const PKG: &str = r"C:\Program Files\WindowsApps\Claude_3.6.2.0_x64__pzs8sxrjxfjjc\app\Claude.exe";

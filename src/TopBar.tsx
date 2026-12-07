@@ -1,16 +1,15 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { inTauri, isMac } from "./platform";
 
 const win = () => (inTauri ? getCurrentWindow() : null);
-const capBtn: CSSProperties = { width: 46, height: 48, display: "inline-flex", alignItems: "center", justifyContent: "center", border: 0, background: "transparent", color: "inherit", cursor: "default" };
 
 export function Caption() {
   return (
     <div style={{ display: "flex", alignItems: "center", marginLeft: 8, marginRight: -8, color: "var(--muted)" }}>
-      <button style={capBtn} aria-label="Minimize" onClick={() => win()?.minimize()}><svg width="10" height="10" viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor" /></svg></button>
-      <button style={capBtn} aria-label="Maximize" onClick={() => win()?.toggleMaximize()}><svg width="10" height="10" viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9" fill="none" stroke="currentColor" /></svg></button>
-      <button style={capBtn} aria-label="Close" onClick={() => win()?.close()}><svg width="10" height="10" viewBox="0 0 10 10"><path d="M0 0l10 10M10 0 0 10" stroke="currentColor" /></svg></button>
+      <button className="cap-btn" aria-label="Minimize" onClick={() => win()?.minimize()}><svg width="10" height="10" viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor" /></svg></button>
+      <button className="cap-btn" aria-label="Maximize" onClick={() => win()?.toggleMaximize()}><svg width="10" height="10" viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9" fill="none" stroke="currentColor" /></svg></button>
+      <button className="cap-btn cap-close" aria-label="Close" onClick={() => win()?.close()}><svg width="10" height="10" viewBox="0 0 10 10"><path d="M0 0l10 10M10 0 0 10" stroke="currentColor" /></svg></button>
     </div>
   );
 }

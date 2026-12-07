@@ -1,5 +1,4 @@
 //! macOS: find the desktop apps, list their processes, read the Keychain, open terminals.
-use crate::engine::Proc;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -17,43 +16,20 @@ pub fn find_bundle(name: &str) -> Option<PathBuf> {
         .find(|p| p.is_dir())
 }
 
+/// Cached per bundle until its Info.plist changes, so the status poll doesn't start `defaults` every time.
 pub fn bundle_version(bundle: &Path) -> String {
-    let v = run("defaults", &["read", &bundle.join("Contents/Info").to_string_lossy(), "CFBundleShortVersionString"]);
-    let v = v.trim();
-    if v.is_empty() { "?".into() } else { v.into() }
-}
-
-/// Processes whose command line runs from `<bundle>.app` (helpers included). `exe` is the binary's path.
-pub fn processes(bundle: &str) -> Vec<Proc> {
-    let marker = ".app/Contents/MacOS/";
-    run("ps", &["-axww", "-o", "pid=,command="])
-        .lines()
-        .filter_map(|l| {
-            let (pid, cmd) = l.trim().split_once(' ')?;
-            let cmd = cmd.trim_start();
-            let i = cmd.find(marker)?;
-            if !cmd.starts_with('/') || !cmd[..i].contains(&format!("/{bundle}")) {
-                return None;
-            }
-            let after = &cmd[i + marker.len()..];
-            let bin = after.split(" --").next().unwrap_or(after);
-            Some(Proc { pid: pid.parse().ok()?, exe: cmd[..i + marker.len() + bin.len()].to_string(), cmd: cmd.to_string() })
-        })
-        .collect()
-}
-
-/// Tandem's own parent chain.
-pub fn ancestors() -> Vec<u32> {
-    let mut out = vec![];
-    let mut p = std::process::id();
-    while let Ok(n) = run("ps", &["-o", "ppid=", "-p", &p.to_string()]).trim().parse::<u32>() {
-        if n <= 1 || out.contains(&n) {
-            break;
-        }
-        out.push(n);
-        p = n;
+    static CACHE: std::sync::Mutex<Vec<(PathBuf, Option<std::time::SystemTime>, String)>> = std::sync::Mutex::new(Vec::new());
+    let plist = bundle.join("Contents/Info.plist");
+    let mtime = std::fs::metadata(&plist).and_then(|m| m.modified()).ok();
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, _, v)) = cache.iter().find(|(p, t, _)| p == bundle && *t == mtime) {
+        return v.clone();
     }
-    out
+    let v = run("defaults", &["read", &bundle.join("Contents/Info").to_string_lossy(), "CFBundleShortVersionString"]);
+    let v = if v.trim().is_empty() { "?".to_string() } else { v.trim().to_string() };
+    cache.retain(|(p, _, _)| p != bundle);
+    cache.push((bundle.to_path_buf(), mtime, v.clone()));
+    v
 }
 
 /// The password behind "<Product> Safe Storage". macOS asks the user to allow this the first time.

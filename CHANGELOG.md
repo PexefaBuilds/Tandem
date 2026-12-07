@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.6
+- Faster and lighter: macOS no longer starts helper processes on every status check, the Claude Code / Codex CLI check runs far less often, the tray window is created only when first opened, and chat history stops indexing while the window is hidden.
+- Fix: the minimize, maximize and close buttons now highlight on hover (close turns red).
+
 ## 1.2.5
 - Change: a profile that is open in Claude and can't be read now says "Close the profile once, then refresh" instead of "Blocked by Cloudflare".
 

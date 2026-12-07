@@ -65,7 +65,7 @@ export function History({ state, toast, reload }: { state: State; toast: (m: str
     let live = true;
     const pass = () => { setBusy(true); api.historyRefresh().catch((e) => toast(errText(e))).finally(() => { if (live) { setBusy(false); load(); } }); };
     pass();
-    const t = window.setInterval(pass, 60000);
+    const t = window.setInterval(() => document.visibilityState === "visible" && pass(), 60000); // no indexing while hidden
     return () => { live = false; window.clearInterval(t); };
   }, [load, toast]);
   useEffect(() => { const t = window.setTimeout(load, 200); return () => window.clearTimeout(t); }, [load]);

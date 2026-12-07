@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 const W: f64 = 360.0;
 const H: f64 = 600.0;
@@ -35,7 +35,7 @@ pub fn hide_flyout(app: &AppHandle) {
 
 /// Opens the flyout above the tray icon, or in the bottom-right corner when the icon's position is unknown.
 pub fn toggle(app: &AppHandle) {
-    let Some(w) = app.get_webview_window("tray") else { return };
+    let Some(w) = flyout(app) else { return };
     if w.is_visible().unwrap_or(false) {
         let _ = w.hide();
         return;
@@ -63,13 +63,11 @@ pub fn toggle(app: &AppHandle) {
     let _ = app.emit_to("tray", "flyout-shown", ());
 }
 
-pub fn set_visible(app: &AppHandle, on: bool) {
-    if let Some(t) = app.tray_by_id("main") {
-        let _ = t.set_visible(on);
+/// The flyout's webview is made on first use and then kept, so a tray that is never clicked costs no renderer.
+fn flyout(app: &AppHandle) -> Option<WebviewWindow> {
+    if let Some(w) = app.get_webview_window("tray") {
+        return Some(w);
     }
-}
-
-pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let flyout = WebviewWindowBuilder::new(app, "tray", WebviewUrl::App("index.html#tray".into()))
         .title("Tandem")
         .inner_size(W, H)
@@ -78,7 +76,8 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .always_on_top(true)
         .skip_taskbar(true)
         .visible(false)
-        .build()?;
+        .build()
+        .ok()?;
     let handle = app.clone();
     flyout.on_window_event(move |e| {
         if let WindowEvent::Focused(false) = e {
@@ -93,6 +92,16 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         }
     });
 
+    Some(flyout)
+}
+
+pub fn set_visible(app: &AppHandle, on: bool) {
+    if let Some(t) = app.tray_by_id("main") {
+        let _ = t.set_visible(on);
+    }
+}
+
+pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let settings = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
     let open = MenuItem::with_id(app, "open", "Open Tandem", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
