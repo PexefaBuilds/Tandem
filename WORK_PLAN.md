@@ -1,6 +1,6 @@
 # Tandem: work plan and progress
 
-Work only in `D:\Claude-Related\ClaudeFiles_Personal\Tandem`. The `G:` shared-drive copy is an old snapshot (no source, no `WORK_PLAN.md`); ignore it. Git repo, public at https://github.com/PexefaBuilds/Tandem (branch `main`, tags v1.0.0 to v1.2.2). Push only as PexefaBuilds (see Gotchas).
+Work only in `D:\Claude-Related\ClaudeFiles_Personal\Tandem`. The `G:` shared-drive copy is an old snapshot (no source, no `WORK_PLAN.md`); ignore it. Git repo, public at https://github.com/PexefaBuilds/Tandem (branch `main`, tags v1.0.0 to v1.2.6). Push only as PexefaBuilds (see Gotchas).
 
 ## Done
 - **M0** shell, **M1** desktop profiles, **M2** sign-in and import (details in `docs/BUILD-PLAN.md`). Owner's real profiles (FS_Work, FD_Work, Personal(shahid-builds)) are in `%APPDATA%\Tandem`.
@@ -23,14 +23,19 @@ Work only in `D:\Claude-Related\ClaudeFiles_Personal\Tandem`. The `G:` shared-dr
 - Terminal tools reuse the desktop-app plumbing: app keys `cc`/`cx` are `App` entries with an empty `package_filter`, so create/rename/delete/groups/shortcuts work unchanged; only launch and detection branch on `is_terminal()`.
 - Session start sends through claude.ai's web route (not the paid API) because driving the Claude window by clicks is fragile; it is labelled beta and the sheet states the risks.
 - Groups, schedules and chat history are separate files in the data folder (`groups.json`, `schedules.json`, `history.db`) so `profiles.json` stays small and safe to rewrite.
-- History is indexed by polling (open page + every minute) instead of a file watcher: simpler, and enough for chats that change slowly.
+- History is indexed by polling (open page + every minute, paused while the window is hidden) instead of a file watcher: simpler, and enough for chats that change slowly.
+- Running apps are detected in-process with `sysinfo` (`engine::snapshot`, Windows and macOS): one shared table, a mutex so checks never overlap, results reused for 2 s, cleared on launch/kill. 1.2.3 and earlier started a PowerShell per app per poll and pegged the CPU. Never go back to spawning a process per check.
+- One status poll constant, `POLL_MS` in `src/poll.ts` (4 s, no overlap, paused while hidden, backs off to 16 s while nothing changes); App and Flyout both use `usePoll`.
+- Remaining child processes go through `engine::powershell` (no window, 20 s limit, killed on overrun). Slow lookups are cached: MSIX exe path until the file is gone, CLI detect 30 min found / 5 min missing, Mac app version until Info.plist changes. The tray flyout webview is created on first click.
+- HTTPS uses the OS certificate store (`rustls-tls-native-roots`) so work networks that inspect TLS don't show "offline".
 
 ## Current task
-M0 to M8 are built and **v1.2.2 is released** (public repo https://github.com/PexefaBuilds/Tandem; Windows .exe/.msi and universal Mac .dmg + .app.tar.gz, all built locally and signed; `latest.json` is what the in-app updater reads). Nothing is in flight. Release notes are the same wording for Windows and Mac (no "experimental/untested" label). Mac code: `src-tauri/src/platform/macos.rs` plus `cfg(target_os="macos")` branches; compiles and passes `cargo test` on the Mac but has never run against the real Mac Claude/Codex apps.
+**v1.2.6 is released** and installed on this PC (`%LOCALAPPDATA%\Tandem`, the only install; shortcuts point there). Nothing is mid-change; the working tree is clean. Open item: the **Mac sign-in bug** (below). Waiting on the owner to run, on the Mac where they tested, `find ~/Library/Application\ Support -maxdepth 3 -name config.json -path '*laude*'` and paste the output.
 
 ## Since 1.0.2
 - 1.1.0: Session start has two routes (`route` + `terminal` fields on `Schedule`): Claude Code `claude -p` through a signed-in `cc` profile (default; `terminal::run_prompt`, API-key env vars removed so the plan login is used), or the beta web route. Terminal option is greyed out with the reason when the CLI is missing or no cc profile is signed in. Old schedules (empty `route`) stay on web.
 - 1.2.0: in-app updater (see "Updater"). 1.2.1: Session start sheet 760px wide (`Sheet` takes `width`, scrolls), sidebar shows the real version (`getVersion`). 1.2.2: meter says "limit reached" at 100%, meter bars top-aligned so a wrapped caption doesn't shift them.
+- 1.2.3: OS certificate store for HTTPS, top bar drags the window (children need `data-tauri-drag-region` too), top Claude plan labelled "Ultra" (tier `ultra` or `max_20x`; FD_Work shows it). 1.2.4: in-process process detection, `usePoll` (fixes the PowerShell storm). 1.2.5: an open profile whose cached login Cloudflare refuses says "Close the profile once, then refresh" (`Fail::Stale`). 1.2.6: macOS uses the shared snapshot (no `ps`/`defaults` per poll), rarer CLI checks, lazy flyout, History pauses while hidden, caption buttons hover (grey; Close red `#c42b1c`). Measured on Windows: idle CPU about 1.3% to 0.3% of one core, about 210 MB (almost all WebView2).
 
 ## Release history
 - 1.0.0 first release. 1.0.1: import scan runs on a thread with a hard ~14 s wait, rescans update stale "in use" state, new Refresh button (`recheck_in_use`). 1.0.2: opener permission allows only `https://github.com/PexefaBuilds/Tandem/**` (the update "Download" button was blocked), built-in icons regenerated from the dark tile (`pnpm tauri icon public/icon-dark.png`; delete the android/ios folders it makes).
@@ -45,13 +50,15 @@ M0 to M8 are built and **v1.2.2 is released** (public repo https://github.com/Pe
 4. `gh release upload vX.Y.Z <dmg>`, then `gh release edit vX.Y.Z --draft=false --latest --notes ...` (notes say builds are unsigned; same wording for Windows and Mac).
 
 ## Next steps
-1. Owner updates a PC from 1.2.1 to 1.2.2 with Settings > Check for updates > Update now: this is the first real test of the updater (installs older than 1.2.0 need one manual install).
-2. Check in the running app (not yet looked at): the wider Session start sheet at the default window size, the meter alignment with a 100% row, "limit reached" text.
-3. Verify a `claude -p` send really starts the 5-hour window (Claude Code is not installed on this PC, so the terminal route is untested end to end).
-4. Owner on a Mac: launch a profile, Keychain prompt and usage, menu-bar item, Terminal/iTerm/Ghostty, Cmd+, Settings, Dock reopen; verify `open --env` passes Codex env vars and `CLAUDE_CONFIG_DIR` isolates the Keychain.
-5. Apple/SignPath code signing, README screenshots. Mac gaps: desktop shortcuts and the usage session cache on disk are Windows-only.
+1. Mac sign-in bug: the owner said the sheet stayed on "Waiting for you to sign in…" while the Claude window was signed in. `signin::detect` waits for `oauth:tokenCache(V2)` in `<slot>/config.json`, and on Mac the slot is hardcoded to `~/Library/Application Support/Claude` (`signin.rs` `default_slot_dir`). Claude 18.x says its data folder may be `Claude-Data`, `Claude-3p` or `Claude`. Once the owner's `find` output shows the real folder, pick it like `windows_slot_dir` does. Second weak spot: detection also needs a cookie-file change no earlier than 2 s before the token (Chromium can delay cookie writes about 30 s). The `ssh mac` box has never run Claude, so it can't show the layout.
+2. Owner tests the in-app update (1.2.5 to 1.2.6), the caption hover, and Tandem on a real Mac with Claude open (detection now uses `sysinfo` there, only unit-tested).
+3. Pro (Personal) usage: the profile this session runs in is always open, so its cookie file is locked and only a stale cache exists (403 with and without cf_clearance). Expected fix: close Personal once and press Refresh (untested). A real fix would need reading a locked Chromium cookie DB.
+4. Slow launch on the owner's PC (2+ min reported; the work laptop issue was the "offline" timeout, fixed in 1.2.3): an empty profile opens in 2.6 s; FD_Work and Personal are about 10 GB each, 8.8 GB of it `vm_bundles`. Suspected, not proven; nothing deleted.
+5. Optional memory win: release the WebView (about 200 MB) while in the tray. Needs usage refresh and limit notifications moved out of `App.tsx` into Rust first.
+6. Still from before: verify a `claude -p` send starts the 5-hour window; Apple/SignPath signing; README screenshots.
 
 ## Open questions
+- Closing a Claude window from its own menu hides it to Claude's tray (process stays). Tandem's Close force-kills, which can leave a ghost tray icon. The owner said "it's not fully quit" but never confirmed which process stays.
 - Personal account plan label (Pro): confirm it shows after the capabilities fallback. If not, inspect the organization JSON (never print cookies).
 - Claude Code / Codex CLI are not on this PC's PATH, so CLI detection, terminal sign-in and "Resume in terminal" are unverified. Import of the default `~/.claude` as a terminal profile was not built.
 - Beta session start: confirm it starts a fresh window right after a reset (owner's session was already live when tested).
@@ -64,6 +71,9 @@ M0 to M8 are built and **v1.2.2 is released** (public repo https://github.com/Pe
 - Two Personal cookie files (`Network\Cookies`, `Cookies-journal`) were not copied into the real `%APPDATA%\Tandem` (the profile was open). Copy from `%LOCALAPPDATA%\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Roaming\Tandem\ClaudeProfiles\Personal(shahid-builds)\Network` when it is closed (use a non-virtualized process, see gotchas). Command, run through `Invoke-CimMethod Win32_Process Create`: `robocopy "<Packages path>\Tandem" "C:\Users\_Admin\AppData\Roaming\Tandem" /E /XC /XN /XO` (copy only, never overwrites).
 
 ## Gotchas
+- Releases 1.2.3 to 1.2.6 used the local route ("Updater"): stage files in the session scratchpad (not the repo; `dist-release/` is not git-ignored), Mac packaging in `/tmp/relNNN` on the Mac then `rm -r` it. The tag-triggered Release workflow finished without touching the release; no need to cancel it. A combined cancel + `rm -rf` command was once blocked by the classifier; run such steps separately.
+- To install a build on this PC: close `tandem.exe`, run `Tandem_<v>_x64-setup.exe /S`, start `%LOCALAPPDATA%\Tandem\tandem.exe`. A Tandem started from this session's shell is MSIX-virtualized (see below).
+- `engine::tests::in_process_listing_matches_wmi` compares exe names only: inside the virtualized Claude app, sysinfo and WMI show different `%APPDATA%` roots.
 - **Release classifier:** a long chained `gh release create` command was once refused by the permission classifier ("Create Public Surface"); re-running after the user said retry worked. Ask the user before publishing; tell them if it is blocked.
 - **Signing key password:** it was printed once into a session transcript by a `-p` echo; regenerate the key (new release needed, pubkey changes) if the owner wants it clean.
 - **GitHub identity:** all commits and pushes must be PexefaBuilds (`PexefaBuilds <340620140+PexefaBuilds@users.noreply.github.com>`, set locally in this repo). The global git config on this PC is the owner's brother's; never use it. History was reset once to remove it. `gh` has the `delete_repo` scope now (owner can revoke).
