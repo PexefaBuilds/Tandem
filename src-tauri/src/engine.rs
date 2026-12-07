@@ -387,8 +387,9 @@ pub fn launch_main(app: &App) -> Result<(), String> {
     let exe = find_exe(app).ok_or_else(|| format!("{} not found. Is the desktop app installed?", app.display))?;
     #[cfg(target_os = "macos")]
     let mut c = {
+        // -n: a profile window may be open, and plain `open` would just focus it (the Mac sign-in hang).
         let mut c = Command::new("open");
-        c.arg("-a").arg(&exe);
+        c.args(["-n", "-a"]).arg(&exe);
         c
     };
     #[cfg(not(target_os = "macos"))]
