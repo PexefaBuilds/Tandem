@@ -50,11 +50,13 @@ pub struct Settings {
     pub terminal: String,
     /// Clear API-key variables in terminal profiles so each uses its own sign-in.
     pub keep_separate: bool,
+    /// Reopen Claude profiles that a Claude update closed.
+    pub reopen_after_update: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { after_launch: "minimize".into(), welcome_done: false, refresh_minutes: 5, warn_near_limit: true, show_tray: true, open_at_login: false, terminal: "wt".into(), keep_separate: true }
+        Self { after_launch: "minimize".into(), welcome_done: false, refresh_minutes: 5, warn_near_limit: true, show_tray: true, open_at_login: false, terminal: "wt".into(), keep_separate: true, reopen_after_update: true }
     }
 }
 

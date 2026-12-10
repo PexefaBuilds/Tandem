@@ -2,6 +2,7 @@ mod engine;
 mod history;
 mod import;
 mod platform;
+mod reopen;
 mod schedule;
 mod shortcut;
 mod signin;
@@ -654,6 +655,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             tray::app_menu(h)?;
             schedule::start(h.clone());
+            reopen::start();
             let settings = store::load_settings();
             apply_settings(h, &settings);
             // shortcut: fixed default, no "Change" yet; another app may already own it, so a failure is ignored.

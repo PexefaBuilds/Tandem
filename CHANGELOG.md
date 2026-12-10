@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.2.8
+- New: Tandem reopens the Claude profiles that a Claude update closed (Settings, "Reopen profiles after a Claude update", on by default).
+
 ## 1.2.7
 - Fix (macOS): signing in a new Claude profile no longer hangs on "Waiting for you to sign in…" when another Claude window is open.
 

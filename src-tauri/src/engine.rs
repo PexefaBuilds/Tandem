@@ -96,10 +96,16 @@ pub fn powershell(script: &str) -> String {
     String::from_utf8_lossy(&reader.join().unwrap_or_default()).into_owned()
 }
 
+static EXE_CACHE: std::sync::Mutex<Vec<(&str, std::time::Instant, Option<PathBuf>)>> = std::sync::Mutex::new(Vec::new());
+
+/// Drop the cached path so the next `find_exe` resolves it again.
+pub fn forget_exe(app: &App) {
+    EXE_CACHE.lock().unwrap_or_else(|e| e.into_inner()).retain(|(k, _, _)| *k != app.key);
+}
+
 /// The MSIX path changes on every update, so it is resolved lazily and never stored on disk.
 pub fn find_exe(app: &App) -> Option<PathBuf> {
-    static CACHE: std::sync::Mutex<Vec<(&str, std::time::Instant, Option<PathBuf>)>> = std::sync::Mutex::new(Vec::new());
-    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut cache = EXE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
     // A found path stays valid until the file is gone (an MSIX update moves it), so the slow
     // Get-AppxPackage runs only on a miss; a "not installed" answer is retried after 60 s.
     if let Some((_, at, v)) = cache.iter().find(|(k, _, _)| *k == app.key) {

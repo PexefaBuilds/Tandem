@@ -49,6 +49,9 @@ export function Settings({ state, reload, toast }: { state: State; reload: () =>
       <Row title="Open at login" hint="Starts Tandem hidden in the tray when you sign in to your computer">
         <button className={state.settings.openAtLogin ? "switch on" : "switch"} role="switch" aria-checked={state.settings.openAtLogin} aria-label="Open at login" onClick={() => save({ openAtLogin: !state.settings.openAtLogin })} />
       </Row>
+      <Row title="Reopen profiles after a Claude update" hint="Claude closes every window when it updates. Tandem opens the Claude profiles that were open again once the new version is in.">
+        <button className={state.settings.reopenAfterUpdate ? "switch on" : "switch"} role="switch" aria-checked={state.settings.reopenAfterUpdate} aria-label="Reopen profiles after a Claude update" onClick={() => save({ reopenAfterUpdate: !state.settings.reopenAfterUpdate })} />
+      </Row>
       <Row title="Quick launch shortcut" hint="Opens the tray launcher from anywhere">
         <span className="mono" style={{ fontSize: 13 }}>{navigator.userAgent.includes("Mac") ? "⌥⌘Space" : "Ctrl+Shift+Space"}</span>
       </Row>

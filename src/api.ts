@@ -8,7 +8,7 @@ export type AfterLaunch = "minimize" | "hide" | "tray" | "stay" | "quit";
 export interface AppInfo { key: AppKey; name: string; installed: boolean; version: string; path: string; mainRunning: boolean }
 export interface Profile { app: AppKey; name: string; tint: Tint; folder: string; running: boolean; signedIn: boolean; hasShortcut: boolean; lastOpened: number; account: string }
 export interface SignInStatus { phase: "idle" | "waiting" | "detected" | "ready" | "failed" | "cancelled"; message: string }
-export interface Settings { afterLaunch: AfterLaunch; welcomeDone: boolean; refreshMinutes: number; warnNearLimit: boolean; showTray: boolean; openAtLogin: boolean; terminal: "wt" | "powershell" | "iterm" | "ghostty"; keepSeparate: boolean }
+export interface Settings { afterLaunch: AfterLaunch; welcomeDone: boolean; refreshMinutes: number; warnNearLimit: boolean; showTray: boolean; openAtLogin: boolean; terminal: "wt" | "powershell" | "iterm" | "ghostty"; keepSeparate: boolean; reopenAfterUpdate: boolean }
 export interface UsageRow { label: string; pct: number; resetsAt: string }
 /** kind: "" (fresh) | "expired" | "locked" | "offline" | "limited" | "blocked" | "other". Old rows are kept on failure. */
 export interface UpdateInfo { current: string; latest: string; newer: boolean }
