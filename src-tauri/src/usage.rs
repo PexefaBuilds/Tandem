@@ -47,6 +47,8 @@ enum Fail {
     Stale,
     NotSignedIn,
     Offline,
+    /// Connected or connecting, but no answer in time: a slow or filtered network, not a missing one.
+    TimedOut,
     Blocked,
     Limited,
     Other(String),
@@ -60,6 +62,7 @@ impl Fail {
             Fail::Stale => ("locked", "Close the profile once, then refresh".into()),
             Fail::NotSignedIn => ("expired", "Not signed in".into()),
             Fail::Offline => ("offline", "Network unavailable".into()),
+            Fail::TimedOut => ("offline", "No reply, timed out".into()),
             Fail::Blocked => ("blocked", "Blocked by Cloudflare".into()),
             Fail::Limited => ("limited", "Rate-limited, trying again later".into()),
             Fail::Other(m) => ("other", m.clone()),
@@ -260,7 +263,7 @@ fn status_fail(s: reqwest::StatusCode, expired: Fail) -> Fail {
 
 async fn get_json(c: &reqwest::Client, url: &str, req: impl FnOnce(reqwest::RequestBuilder) -> reqwest::RequestBuilder, expired: Fail) -> Result<Value, Fail> {
     // Errors are mapped to fixed text so no header or cookie can leak into a message.
-    let resp = req(c.get(url).header("Accept", "*/*")).send().await.map_err(|_| Fail::Offline)?;
+    let resp = req(c.get(url).header("Accept", "*/*")).send().await.map_err(|e| if e.is_timeout() { Fail::TimedOut } else { Fail::Offline })?;
     if !resp.status().is_success() {
         return Err(status_fail(resp.status(), expired));
     }

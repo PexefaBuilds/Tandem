@@ -62,8 +62,18 @@ fn app_of(key: &str) -> Res<App> {
     app_by_key(key).ok_or_else(|| format!("Unknown app: {key}"))
 }
 
+/// Status checks and launches can wait on slow child processes. Run on the async threads they would starve the usage
+/// requests, which then time out and show "offline".
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Res<T> + Send + 'static) -> Res<T> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 async fn get_state() -> Res<State> {
+    blocking(read_state).await
+}
+
+fn read_state() -> Res<State> {
     let meta = store::load_meta();
     let mut apps = vec![];
     let mut profiles = vec![];
@@ -177,7 +187,7 @@ async fn delete_profile(app: String, name: String) -> Res<()> {
 /// `name` None launches the app's Main instance.
 #[tauri::command]
 async fn launch(app: String, name: Option<String>) -> Res<()> {
-    launch_profile(&app, name)
+    blocking(move || launch_profile(&app, name)).await
 }
 
 fn launch_profile(app: &str, name: Option<String>) -> Res<()> {
@@ -203,6 +213,10 @@ fn launch_profile(app: &str, name: Option<String>) -> Res<()> {
 
 #[tauri::command]
 async fn close(app: String, name: Option<String>) -> Res<usize> {
+    blocking(move || close_now(app, name)).await
+}
+
+fn close_now(app: String, name: Option<String>) -> Res<usize> {
     let a = app_of(&app)?;
     if a.is_terminal() {
         return Ok(0);
@@ -435,6 +449,10 @@ fn add_to_group(group: String, app: String, name: String) -> Res<()> {
 /// Opens every member that isn't already running; returns how many were started.
 #[tauri::command]
 async fn launch_group(name: String) -> Res<usize> {
+    blocking(move || launch_group_now(name)).await
+}
+
+fn launch_group_now(name: String) -> Res<usize> {
     let g = store::load_groups().groups.into_iter().find(|x| x.name == name).ok_or("Group not found")?;
     let meta = store::load_meta();
     let mut started = 0;

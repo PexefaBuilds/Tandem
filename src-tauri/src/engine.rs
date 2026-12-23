@@ -64,51 +64,57 @@ fn hide(cmd: &mut Command) -> &mut Command {
     cmd
 }
 
-/// Runs a script with no window and a 20 s limit; a script that overruns is killed and reaped.
+/// Runs a script with no window and a 20 s limit.
 pub fn powershell(script: &str) -> String {
-    use std::io::Read;
     let mut c = Command::new("powershell");
-    c.args(["-NoProfile", "-NonInteractive", "-Command", script]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
-    hide(&mut c);
-    let Ok(mut child) = c.spawn() else { return String::new() };
-    let Some(mut out) = child.stdout.take() else {
-        let _ = child.kill();
-        let _ = child.wait();
-        return String::new();
-    };
-    let reader = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = out.read_to_end(&mut buf);
-        buf
-    });
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(std::time::Duration::from_millis(50)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                break;
-            }
-        }
-    }
-    String::from_utf8_lossy(&reader.join().unwrap_or_default()).into_owned()
+    c.args(["-NoProfile", "-NonInteractive", "-Command", script]);
+    output_within(&mut c, std::time::Duration::from_secs(20))
 }
 
-static EXE_CACHE: std::sync::Mutex<Vec<(&str, std::time::Instant, Option<PathBuf>)>> = std::sync::Mutex::new(Vec::new());
+/// The command's stdout, with no window. Overrunning the limit kills it and returns "".
+pub fn output_within(c: &mut Command, limit: std::time::Duration) -> String {
+    use std::io::Read;
+    c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    hide(c);
+    let Ok(mut child) = c.spawn() else { return String::new() };
+    let (tx, rx) = std::sync::mpsc::channel();
+    if let Some(mut out) = child.stdout.take() {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = out.read_to_end(&mut buf);
+            let _ = tx.send(buf);
+        });
+    }
+    // Wait on the channel, not the reader thread: a grandchild can keep the pipe open after the child is killed.
+    let out = rx.recv_timeout(limit);
+    if out.is_err() {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+    String::from_utf8_lossy(&out.unwrap_or_default()).into_owned()
+}
+
+type ExeCache = std::sync::Mutex<Option<(std::time::Instant, Option<PathBuf>)>>;
+
+/// One lock per app, so a slow lookup of a missing Codex never holds up launching Claude.
+fn exe_cache(app: &App) -> std::sync::MutexGuard<'static, Option<(std::time::Instant, Option<PathBuf>)>> {
+    static CLAUDE_EXE: ExeCache = std::sync::Mutex::new(None);
+    static CODEX_EXE: ExeCache = std::sync::Mutex::new(None);
+    let c = if app.key == CODEX.key { &CODEX_EXE } else { &CLAUDE_EXE };
+    c.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// Drop the cached path so the next `find_exe` resolves it again.
 pub fn forget_exe(app: &App) {
-    EXE_CACHE.lock().unwrap_or_else(|e| e.into_inner()).retain(|(k, _, _)| *k != app.key);
+    *exe_cache(app) = None;
 }
 
 /// The MSIX path changes on every update, so it is resolved lazily and never stored on disk.
 pub fn find_exe(app: &App) -> Option<PathBuf> {
-    let mut cache = EXE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut cache = exe_cache(app);
     // A found path stays valid until the file is gone (an MSIX update moves it), so the slow
     // Get-AppxPackage runs only on a miss; a "not installed" answer is retried after 60 s.
-    if let Some((_, at, v)) = cache.iter().find(|(k, _, _)| *k == app.key) {
+    if let Some((at, v)) = cache.as_ref() {
         let fresh = match v {
             Some(p) => p.is_file(),
             None => at.elapsed().as_secs() < 60,
@@ -118,8 +124,7 @@ pub fn find_exe(app: &App) -> Option<PathBuf> {
         }
     }
     let found = resolve_exe(app);
-    cache.retain(|(k, _, _)| *k != app.key);
-    cache.push((app.key, std::time::Instant::now(), found.clone()));
+    *cache = Some((std::time::Instant::now(), found.clone()));
     found
 }
 
@@ -485,6 +490,28 @@ fn clear_readonly(path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn output_within_returns_text_and_gives_up_on_a_hang() {
+        let secs = std::time::Duration::from_secs;
+        assert_eq!(output_within(Command::new("cmd").args(["/c", "echo", "hi"]), secs(20)).trim(), "hi");
+        let t = std::time::Instant::now();
+        // ping is a grandchild that keeps the pipe open after cmd is killed.
+        assert_eq!(output_within(Command::new("cmd").args(["/c", "ping -n 15 127.0.0.1"]), secs(1)), "");
+        assert!(t.elapsed() < secs(8));
+    }
+
+    #[test]
+    fn a_slow_codex_lookup_does_not_block_claude() {
+        let _codex = exe_cache(&CODEX);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            drop(exe_cache(&CLAUDE));
+            let _ = tx.send(());
+        });
+        assert!(rx.recv_timeout(std::time::Duration::from_secs(30)).is_ok());
+    }
 
     /// Reads the live process table (read-only): every running Claude process must come back with its exe, and a
     /// `--user-data-dir` must parse to the same folder as the real command line.

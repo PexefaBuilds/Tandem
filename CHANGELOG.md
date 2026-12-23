@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.9
+- Fix: a slow or stuck status check no longer blocks launching a profile or makes the usage refresh time out and show "offline".
+- Change: when a network never answers, the profile says "No reply, timed out" instead of "Network unavailable".
+
 ## 1.2.8
 - New: Tandem reopens the Claude profiles that a Claude update closed (Settings, "Reopen profiles after a Claude update", on by default).
 

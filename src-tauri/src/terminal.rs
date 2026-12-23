@@ -65,11 +65,10 @@ fn probe(cmd: &str) -> Option<(String, String)> {
     if !cfg!(windows) {
         return None;
     }
-    let out = hidden(Command::new("cmd").args(["/c", cmd, "--version"]).stdin(Stdio::null())).output().ok()?;
-    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let run = |c: &mut Command| crate::engine::output_within(c, std::time::Duration::from_secs(20));
+    let text = run(Command::new("cmd").args(["/c", cmd, "--version"]));
     let version = text.split_whitespace().find(|w| w.chars().next().is_some_and(|c| c.is_ascii_digit()))?.to_string();
-    let w = hidden(Command::new("where").arg(cmd).stdin(Stdio::null())).output().ok()?;
-    let path = String::from_utf8_lossy(&w.stdout).lines().next().unwrap_or("").trim().to_string();
+    let path = run(Command::new("where").arg(cmd)).lines().next().unwrap_or("").trim().to_string();
     Some((version, path))
 }
 
